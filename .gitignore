@@ -1,0 +1,12 @@
+node_modules/
+.npm-cache/
+*.tsbuildinfo
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+.DS_Store
+apps/web/dist/
+apps/api/dist/
+apps/api/generated/

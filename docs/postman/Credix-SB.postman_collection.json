@@ -1,0 +1,318 @@
+{
+  "info": {
+    "_postman_id": "a9ed8304-52c8-4a44-b16e-9ba099b8de12",
+    "name": "Credix SB - API de pagos",
+    "description": "Colección para integrar y probar la API de enlaces de pago Credix. Incluye operaciones del POS protegidas por POS_API_KEY y operaciones públicas para el cliente mediante token de enlace. Use solo QA y datos de tarjeta de prueba.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "posApiKey",
+      "value": "",
+      "type": "secret"
+    },
+    {
+      "key": "paymentRequestId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "paymentToken",
+      "value": "",
+      "type": "secret"
+    },
+    {
+      "key": "idempotencyKey",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "POS - Solicitudes de pago",
+      "description": "Endpoints para el backend del punto de venta. Todos requieren Authorization: Bearer {{posApiKey}}.",
+      "item": [
+        {
+          "name": "Crear solicitud y enviar enlace",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{posApiKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}",
+                "type": "text",
+                "description": "Un valor único por operación lógica. Al reintentar por timeout, reutilice el mismo valor."
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"externalReference\": \"QA-{{referenceSuffix}}\",\n  \"amountMinor\": 20000,\n  \"currency\": \"188\",\n  \"customerEmail\": \"cliente.qa@example.com\",\n  \"cashUser\": \"CAJA-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/payment-requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "payment-requests"
+              ]
+            },
+            "description": "Crea una solicitud en estado PENDING y envía el enlace al correo indicado. amountMinor se expresa en centavos: 20000 = ₡200,00. currency acepta \"188\" (CRC) o \"840\" (USD). externalReference debe ser única. El POS debe guardar el id devuelto para consultar el estado. La API no devuelve el token del enlace; se entrega por correo. Si esta llamada se reintenta con la misma Idempotency-Key y los mismos datos, no crea otra solicitud. Si cambia los datos y reutiliza la clave, responderá conflicto."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('idempotencyKey')) {",
+                  "  const suffix = pm.variables.replaceIn('{{$guid}}').replace(/-/g, '').slice(0, 18).toUpperCase();",
+                  "  pm.environment.set('referenceSuffix', suffix);",
+                  "  pm.environment.set('idempotencyKey', pm.variables.replaceIn('{{$guid}}'));",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.id) pm.environment.set('paymentRequestId', data.id);",
+                  "  pm.test('Se guardó el ID de la solicitud', () => pm.expect(data.id).to.be.a('string'));",
+                  "  pm.test('La referencia de QA fue generada', () => pm.expect(data.externalReference).to.match(/^QA-/));",
+                  "  pm.environment.set('idempotencyKey', '');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consultar solicitud y trazabilidad",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{posApiKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/payment-requests/{{paymentRequestId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "payment-requests",
+                "{{paymentRequestId}}"
+              ]
+            },
+            "description": "Consulta una solicitud por el UUID (id), no por externalReference. Devuelve el estado, datos de la solicitud, intentos recientes (attempts) y eventos de auditoría (events). Úselo para actualizar la pantalla del POS. Estados habituales: PENDING, PROCESSING, PAID, FAILED, REVIEW, CANCELLED, EXPIRED y REVERSED. REVIEW significa resultado incierto; no repita el cobro sin verificarlo con el comercio/Credix."
+          }
+        },
+        {
+          "name": "Reenviar enlace por correo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{posApiKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/payment-requests/{{paymentRequestId}}/resend",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "payment-requests",
+                "{{paymentRequestId}}",
+                "resend"
+              ]
+            },
+            "description": "Reenvía el enlace para una solicitud vigente y aún pagable. El token anterior se invalida y se emite uno nuevo. No crea otra solicitud de pago. No está disponible para solicitudes pagadas, canceladas, vencidas o en procesamiento."
+          }
+        },
+        {
+          "name": "Cancelar solicitud pendiente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{posApiKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/payment-requests/{{paymentRequestId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "payment-requests",
+                "{{paymentRequestId}}",
+                "cancel"
+              ]
+            },
+            "description": "Cancela una solicitud pendiente o fallida para impedir que el enlace se use. No es una anulación bancaria y no revierte un cargo aprobado. Para un pago aprobado utilice Reverse."
+          }
+        },
+        {
+          "name": "Reversar pago aprobado",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{posApiKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/payment-requests/{{paymentRequestId}}/reverse",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "payment-requests",
+                "{{paymentRequestId}}",
+                "reverse"
+              ]
+            },
+            "description": "Solicita el reverso a Credix para una solicitud PAID. La API usa los datos de autorización y últimos cuatro dígitos guardados; no envíe datos de tarjeta. Si Credix no confirma el resultado, queda REVIEW y debe investigarse antes de reintentar. La operación no es lo mismo que cancelar una solicitud sin pagar."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cliente - Página de pago",
+      "description": "Endpoints públicos. El cliente usa el token secreto que viene en el enlace enviado por correo. No requieren POS_API_KEY.",
+      "item": [
+        {
+          "name": "Cargar solicitud para mostrar en la página",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/public/payment/{{paymentToken}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "public",
+                "payment",
+                "{{paymentToken}}"
+              ]
+            },
+            "description": "Valida el token y devuelve los datos que la página necesita mostrar: estado, referencia, monto, moneda, vencimiento y cuotas permitidas. No devuelve datos de tarjeta. El token se obtiene del enlace del correo; guárdelo como variable secreta y no lo publique."
+          }
+        },
+        {
+          "name": "Enviar tarjeta para cobrar (solo QA)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cardNumber\": \"4417650012147303\",\n  \"expiration\": \"03/2029\",\n  \"cvv\": \"000\",\n  \"quota\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/public/payment/{{paymentToken}}/charge",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "public",
+                "payment",
+                "{{paymentToken}}",
+                "charge"
+              ]
+            },
+            "description": "Ejemplo con tarjeta de prueba proporcionada para QA. No usar tarjetas reales en Postman ni guardar números/CVV en colecciones, historiales, capturas o logs. cardNumber se envía como 16 dígitos sin guiones; expiration usa MM/YYYY; cvv tiene 3 dígitos; quota debe estar dentro de las cuotas permitidas por el servidor. El backend fija monto y moneda desde la solicitud, no desde este cuerpo. Una respuesta PAID significa aprobación confirmada; REVIEW significa incierto y no se debe reintentar a ciegas."
+          }
+        }
+      ]
+    }
+  ]
+}

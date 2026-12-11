@@ -1,0 +1,73 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model PaymentRequest {
+  id                String               @id @default(uuid()) @db.Uuid
+  externalReference String               @unique @db.VarChar(25)
+  idempotencyKey    String               @unique @db.VarChar(128)
+  tokenHash         String               @unique @db.VarChar(64)
+  amountMinor       Int
+  currency          String               @db.VarChar(3)
+  customerEmail     String               @db.VarChar(254)
+  cashUser          String               @default("POS") @db.VarChar(64)
+  status            String               @default("PENDING") @db.VarChar(16)
+  emailDeliveryStatus String              @default("PENDING") @db.VarChar(16)
+  emailLastError     String?              @db.VarChar(64)
+  expiresAt         DateTime             @db.Timestamptz(3)
+  createdAt         DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime             @updatedAt @db.Timestamptz(3)
+  attempts          PaymentAttempt[]
+  audits            PaymentAudit[]
+
+  @@index([status, expiresAt])
+  @@index([createdAt])
+}
+
+model PaymentAttempt {
+  id                    String              @id @default(uuid()) @db.Uuid
+  paymentRequestId      String              @db.Uuid
+  number                Int
+  status                String               @default("PROCESSING") @db.VarChar(16)
+  authorizationNumber  String?             @db.VarChar(64)
+  responseCode          String?             @db.VarChar(8)
+  providerMessage       String?             @db.VarChar(500)
+  lastFour              String?             @db.VarChar(4)
+  quota                 Int
+  reversalStatus        String?             @db.VarChar(32)
+  reversalStartedAt     DateTime?           @db.Timestamptz(3)
+  startedAt             DateTime            @default(now()) @db.Timestamptz(3)
+  completedAt           DateTime?           @db.Timestamptz(3)
+  paymentRequest        PaymentRequest      @relation(fields: [paymentRequestId], references: [id], onDelete: Restrict)
+  audits                PaymentAudit[]
+
+  @@unique([paymentRequestId, number])
+  @@index([status, startedAt])
+}
+
+model PaymentAudit {
+  id               String         @id @default(uuid()) @db.Uuid
+  paymentRequestId String         @db.Uuid
+  attemptId        String?        @db.Uuid
+  event            String         @db.VarChar(64)
+  actor            String         @db.VarChar(64)
+  details          Json?
+  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
+  paymentRequest   PaymentRequest @relation(fields: [paymentRequestId], references: [id], onDelete: Restrict)
+  attempt          PaymentAttempt? @relation(fields: [attemptId], references: [id], onDelete: SetNull)
+
+  @@index([paymentRequestId, createdAt])
+}
+
+model RateLimitBucket {
+  key        String   @id @db.VarChar(64)
+  count      Int      @default(0)
+  expiresAt  DateTime @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([expiresAt])
+}
